@@ -16,7 +16,12 @@ import { useInstantReservation } from "@laudrohq/site-kit/client";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { textsFor } from "@/lib/lang";
 import { formatPhone } from "@/lib/phone";
-import { upcomingDays, type BookingDayChoice } from "./BookingForm";
+import {
+  BookingPrefillContext,
+  upcomingDays,
+  type BookingDayChoice,
+  type BookingPrefill,
+} from "./BookingForm";
 import { Field, FormFooter, Honeypot, int, text } from "./form-parts";
 
 interface Availability {
@@ -54,6 +59,8 @@ export function InstantBookingForm({
   const [party, setParty] = useState(initialParty(minParty, maxParty));
   const [time, setTime] = useState("");
   const [nonce, setNonce] = useState(0);
+  // What the guest typed in the text fields, kept for the request form on a fallback.
+  const [typed, setTyped] = useState<BookingPrefill>({});
   const [today, setToday] = useState<Date | null>(null);
   const [answer, setAnswer] = useState<Availability | null>(null);
   useEffect(() => {
@@ -151,11 +158,17 @@ export function InstantBookingForm({
   });
   const d = messages ? dictionary(lang, messages) : kitWords;
 
+  const prefill: BookingPrefill = {
+    ...typed,
+    ...(date ? { date } : {}),
+    ...(time ? { time } : {}),
+    ...(Number.isInteger(party) ? { party_size: party } : {}),
+  };
   if (useRequest || current?.state === "unavailable") {
     return (
       <>
         <p role="alert">{useRequest && message ? message : words.unavailable}</p>
-        {fallback}
+        <BookingPrefillContext value={prefill}>{fallback}</BookingPrefillContext>
       </>
     );
   }
@@ -189,6 +202,11 @@ export function InstantBookingForm({
         }}
         onFocus={warmToken}
         onInput={warmToken}
+        onChange={(e) => {
+          const fd = new FormData(e.currentTarget);
+          const v = (n: string) => String(fd.get(n) ?? "");
+          setTyped({ name: v("name"), email: v("email"), phone: v("phone"), note: v("note") });
+        }}
         noValidate
       >
         <Field name="date" label={d.form.date} error={errors.date} idPrefix={idPrefix} d={d}>
@@ -286,7 +304,9 @@ export function InstantBookingForm({
           label={words.submit}
         />
       </form>
-      {tooLarge ? fallback : null}
+      {tooLarge ? (
+        <BookingPrefillContext value={prefill}>{fallback}</BookingPrefillContext>
+      ) : null}
     </>
   );
 }

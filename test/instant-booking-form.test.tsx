@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // InstantBookingForm in a DOM: success, a taken time, idempotent retry and the fallbacks.
 import { reservationWords } from "@laudrohq/site-kit";
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addDays, isoDateIn } from "@laudrohq/site-kit";
+import { BookingForm } from "@/components/BookingForm";
 import { InstantBookingForm } from "@/components/InstantBookingForm";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,6 +64,7 @@ beforeEach(() => {
       const url = String(input);
       if (url.startsWith("/api/form-token")) return json({ t: "1.tok" });
       if (url.startsWith("/api/reservations/availability")) return avail();
+      if (url.startsWith("/api/booking-times")) return json({ times: ["18:00", "19:00"], closed: false });
       if (url === "/api/reservations") {
         const key = (init?.headers as Record<string, string>)["idempotency-key"] ?? "";
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -88,7 +90,7 @@ const flush = async (ms = 0) => {
     await vi.advanceTimersByTimeAsync(ms);
   });
 };
-function mount() {
+function mount(fallback: ReactNode = <form data-testid="request-form" />) {
   act(() => {
     root.render(
       <InstantBookingForm
@@ -96,7 +98,7 @@ function mount() {
         days={days}
         timeZone={TZ}
         booking={booking}
-        fallback={<form data-testid="request-form" />}
+        fallback={fallback}
       />,
     );
   });
@@ -114,8 +116,8 @@ function setValue(name: string, value: string) {
     );
   });
 }
-async function fill(party = "2") {
-  mount();
+async function fill(party = "2", fallback?: ReactNode) {
+  mount(fallback);
   await flush();
   setValue("date", DAY);
   setValue("party_size", party);
@@ -123,6 +125,7 @@ async function fill(party = "2") {
   setValue("time", "19:00");
   setValue("name", "Test Guest");
   setValue("email", "guest@example.com");
+  setValue("phone", "+372 5000 0000");
 }
 async function submit() {
   act(() => {
@@ -209,5 +212,34 @@ describe("InstantBookingForm", () => {
     await fill();
     expect(host.querySelector('[data-testid="request-form"]')).toBeTruthy();
     expect(host.textContent).toContain(words.unavailable);
+  });
+});
+
+describe("the request form after a fallback", () => {
+  const request = <BookingForm lang="en" days={days} timeZone={TZ} booking={booking} />;
+  async function expectFilled(party: string) {
+    await flush(50);
+    const forms = host.querySelectorAll("form");
+    const f = forms[forms.length - 1]!;
+    const v = (n: string) => f.querySelector<HTMLInputElement>(`[name="${n}"]`)?.value;
+    expect(v("date")).toBe(DAY);
+    expect(v("party_size")).toBe(party);
+    expect(v("time")).toBe("19:00");
+    expect(v("name")).toBe("Test Guest");
+    expect(v("email")).toBe("guest@example.com");
+    expect(v("phone")).toBe("+372 5000 0000");
+  }
+
+  it("opens filled when the party is over the instant maximum", async () => {
+    await fill("2", request);
+    setValue("party_size", "9");
+    await expectFilled("9");
+  });
+
+  it("opens filled when instant booking is unavailable", async () => {
+    reservation = () => json({ error: "unavailable" }, 409);
+    await fill("2", request);
+    await submit();
+    await expectFilled("2");
   });
 });
