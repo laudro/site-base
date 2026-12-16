@@ -1,5 +1,6 @@
 import {
   addDays,
+  instantFor,
   addIsoWeeks,
   buildLlmsTxt,
   hasLunchFrom,
@@ -8,6 +9,7 @@ import {
   word,
 } from "@laudrohq/site-kit";
 import { LaudroApiError } from "@laudrohq/sdk/next";
+import { textsFor } from "@/lib/lang";
 import { closedCopy } from "@/lib/paused";
 import { getLaudro } from "@/lib/laudro";
 import { HOURS_DAYS } from "@/lib/data";
@@ -91,8 +93,14 @@ export async function GET(): Promise<Response> {
     const pages = llmsLinks(PAGES, lang, routeSite, titles)
       .map((l) => `- ${l.title}: ${base}${l.href === "/" ? "" : l.href}`)
       .join("\n");
-    const text = `${body.trimEnd()}\n\n## ${word(lang, "llms.pages")}\n\n${pages}\n`;
-    return new Response(text, { headers: { "content-type": "text/plain; charset=utf-8" } });
+    const main = booking.locations[0];
+    const instant = instantFor(main?.reservations ? main : site)
+      ? `\n\n${textsFor(lang).llmsInstant}`
+      : "";
+    const text = `${body.trimEnd()}${instant}\n\n## ${word(lang, "llms.pages")}\n\n${pages}\n`;
+    return new Response(text, {
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
   } catch {
     return new Response("Temporarily unavailable\n", {
       status: 503,
